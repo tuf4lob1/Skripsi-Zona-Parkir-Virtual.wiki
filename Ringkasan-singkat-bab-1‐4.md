@@ -114,37 +114,97 @@ Dokumen ini dirangkum **singkat dan padat** khusus untuk menguasai poin inti, an
      - **`mAP@50–95` = `75,52%`** (`0,7552`) $\rightarrow$ posisi kotak presisi secara spasial pada IoU ketat `0,50–0,95`.
    - **Contoh Visual Deteksi (Gambar 4.5):** Berkat blok `C3k2`, atensi spasial `C2PSA`, dan penyaringan `NMS`, motor yang berhimpitan tetap terpisah baik dengan skor *confidence* **`69,2% – 90,0%`**.
 
-3. **Pemetaan Poligon ROI, Hitungan Centroid, & Status Zona (Subbab 4.3 | Tabel 4.4–4.6 | Gambar 4.6–4.7):**
-   - **5 Kelompok Framing Data Uji (Tabel 4.4 — @ 11 citra, masing-masing 5 zona `Zona_01`–`Zona_05`):**
-     - *Framing titik 1:* Tembok biru-putih dekat tiang bendera & pohon beringin.
-     - *Framing titik 2:* Tembok biru-putih bagian tengah (depan tulisan *Tara No Ate*).
-     - *Framing titik 3:* Perbatasan tembok biru-putih & dinding keramik hitam.
-     - *Framing titik 4:* Tembok biru-putih dengan latar arah Gunung Gamalama.
-     - *Framing titik 5:* Tembok biru-putih di bawah area pepohonan rindang.
-   - **Contoh Hitungan pada `titik1_img07.jpg` (Resolusi `2400×1792`, 3 Motor — Persamaan 4.1–4.2 & Tabel 4.5–4.6):**
-     - **Objek 1** (`conf 0,86`, bbox `1412, 973, 1742, 1486`): $C_x = \lfloor \frac{1412+1742}{2} \rfloor = 1577$, $C_y = \lfloor \frac{973+1486}{2} \rfloor = 1229$ $\rightarrow$ masuk **`Zona_04`**.
-     - **Objek 2** (`conf 0,86`, centroid `1330, 1252`) & **Objek 3** (`conf 0,84`, centroid `1093, 1279`) $\rightarrow$ keduanya masuk **`Zona_03`**.
-     - **Hasil Status:** `Zona_03` (2 centroid) & `Zona_04` (1 centroid) = **`Terisi` (Poligon Hijau)**; `Zona_01`, `Zona_02`, `Zona_05` (0 centroid) = **`Kosong` (Poligon Merah)** $\rightarrow$ Keterisian **`40%` (2 dari 5 zona terisi)**.
+3. **Alur Lengkap Poligon ROI & Estimasi Zona (Subbab 4.3 — Penjelasan Langkah demi Langkah)**
 
-4. **Antarmuka Streamlit & Pengujian Sistem (Subbab 4.4 – 4.5 | Tabel 4.7–4.8 | Gambar 4.8–4.9):**
-   - **3 Panel Streamlit (Gambar 4.8):** *Panel Kiri* (pilih/unggah citra, pilih *Framing* Titik 1–5, *slider* ambang *confidence* `0,35`, *toggle* layer visual), *Panel Tengah* (visualisasi OpenCV kotak + *centroid* + poligon hijau/merah + kartu info proses), *Panel Kanan* (persentase keterisian, 4 kartu ringkasan, daftar status sub-zona, & tabel koordinat *centroid*).
-   - **Pengujian 5 Aspek Fungsional (Tabel 4.7):** Seluruh aspek berstatus **`Sesuai`**.
-   - **Pengujian 3 Variasi Kepadatan pada 55 Citra Uji (Tabel 4.8 & Gambar 4.9):**
-     - **Sepi ($\le 1$ zona terisi — 12 citra):** sampel `titik1_img12.jpg` $\rightarrow$ 1 motor, 1 zona Terisi (`20%`).
-     - **Sedang (2–3 zona terisi — 25 citra):** sampel `titik1_img07.jpg` $\rightarrow$ 3 motor, 2 zona Terisi (`40%`) / `titik1_img08.jpg` (`60%`).
-     - **Padat (4–5 zona terisi — 18 citra):** sampel `titik1_img02.jpg` $\rightarrow$ 12 motor berhimpitan, 5 zona Terisi (`100%`).
+   Bayangkan sistem Anda bekerja seperti **3 petugas yang saling estafet** setelah `YOLO11n` (Subbab 4.2) selesai menemukan letak motor:
+   - **Langkah 4.3.1 (Membuat Peta Batas Zona Virtual):** Menentukan kotak area `Zona_01` sampai `Zona_05` pada tiap titik foto (*Tabel 4.4*).
+   - **Langkah 4.3.2 (Menentukan Titik Tengah Motor & Cek Masuk Kotak Mana):** Mengubah kotak motor menjadi 1 titik pusat (*centroid*), lalu mengecek titik itu jatuh di dalam poligon zona mana (*Tabel 4.5* & *Gambar 4.6*).
+   - **Langkah 4.3.3 (Menentukan Status `Terisi` / `Kosong`):** Menghitung jumlah titik di tiap zona dan mewarnai poligon **Hijau (`Terisi`)** atau **Merah (`Kosong`)** (*Tabel 4.6* & *Gambar 4.7*).
 
-5. **Analisis Data, Confusion Matrix 275 Zona, & Analisis Kesalahan (Subbab 4.6 – 4.7 | Tabel 4.9–4.12):**
+   #### A. Subbab 4.3.1 — Pemetaan Zona Parkir Virtual (Dari Mana Tabel 4.4 Berasal?)
+   1. **Mengapa 55 foto uji dikelompokkan jadi 5 *Framing*?**  
+      Area parkir Pelabuhan Semut panjangnya $\pm 50\text{ meter}$ dan belum ada CCTV tetap maupun garis cat parkir. Agar posisi batas zona pada foto uji selalu konsisten, bentang 50 meter itu dipotret pada **5 titik pantau tetap** (masing-masing $\pm 10\text{ meter}$, diambil **11 citra uji per titik** = 55 citra) mengacu pada **patokan fisik tetap di lapangan**:
+      - **`Framing titik 1` (`Framing_Titik_1`, 11 citra):** Tembok biru-putih dekat **tiang bendera & pohon beringin besar**.
+      - **`Framing titik 2` (`Framing_Titik_2`, 11 citra):** Tembok biru-putih bagian tengah (depan papan tulisan ***LEGU TARA NO ATE***).
+      - **`Framing titik 3` (`Framing_Titik_3`, 11 citra):** **Perbatasan tembok biru-putih** (kiri) dan **dinding keramik hitam** (kanan).
+      - **`Framing titik 4` (`Framing_Titik_4`, 11 citra):** Tembok biru-putih dengan latar belakang **Gunung Gamalama**.
+      - **`Framing titik 5` (`Framing_Titik_5`, 11 citra):** Tembok biru-putih di bawah **area pepohonan rindang**.
+   2. **Mengapa tiap *Framing* dibagi menjadi `Zona_01` s.d. `Zona_05`?**  
+      Di depan tembok pada tiap foto, area lantai parkir yang muat sekitar 10–15 motor dibagi secara virtual dari kiri ke kanan menjadi **5 segmen ruang (`Zona_01` s.d. `Zona_05`)**, masing-masing selebar $\pm 2\text{ meter}$ (sekitar 2–3 motor).
+   3. **Dari mana angka koordinat `(x1,y1), (x2,y2), (x3,y3), (x4,y4)` pada Tabel 4.4?**  
+      - Angka tersebut **disalin langsung dari file konfigurasi `config/roi_presets.json`** (bukan dihitung rumus).
+      - Di komputer, titik `(0, 0)` ada di **pojok kiri-atas gambar** (`x` = jarak dari kiri ke kanan, `y` = jarak dari atas ke bawah).
+      - Peneliti membuka foto perwakilan pada **ukuran kanvas acuan `1920 × 1080` piksel**, lalu mengkalibrasi **4 titik sudut trapesium** per zona secara berurutan (searah jarum jam: *kiri-atas $\rightarrow$ kanan-atas $\rightarrow$ kanan-bawah $\rightarrow$ kiri-bawah*) mengikuti kemiringan perspektif lantai parkir.
+      - **Penyesuaian otomatis ke ukuran foto asli (`scale_polygon_coords()` di `src/roi_evaluator.py`):** Karena foto kamera asli berukuran **`2400 × 1792` piksel**, saat dijalankan program otomatis mengalikan koordinat Tabel 4.4 dengan rasio skala $s_x = \frac{2400}{1920} = 1,25$ dan $s_y = \frac{1792}{1080} \approx 1,65926$.
+      - *Contoh nyata (`Framing titik 1` $\rightarrow$ `Zona_04`):* Di Tabel 4.4 tertulis `(1185, 555), (1540, 555), (1560, 930), (1190, 930)`. Setelah diskalakan ke `2400 × 1792`, keempat sudutnya menjadi **`(1481, 921), (1925, 921), (1950, 1543), (1488, 1543)`**.
 
-   | Ringkasan Evaluasi | Capaian Nilai / Rincian Utama | Makna & Interpretasi |
-   | :--- | :--- | :--- |
-   | **Validation vs Test (Tabel 4.9)** | Val: `P=98,60%`, `R=96,00%`, `mAP50=98,90%`, `mAP50-95=76,90%`<br>Test: `P=98,72%`, `R=100,00%`, `mAP50=99,47%`, `mAP50-95=75,52%` | Performa konsisten antara validasi & pengujian akhir (**tidak *overfitting***). |
-   | **Confusion Matrix 275 Zona (Tabel 4.10)** | `55 citra × 5 zona = 275 zona` (164 aktual Terisi, 111 aktual Kosong)<br>**`TP = 164`**, **`TN = 105`**, **`FP = 6`**, **`FN = 0`** | **269 dari 275 zona sesuai**; tidak ada satu pun zona terisi yang terlewat (`FN = 0`). |
-   | **Metrik Tingkat Zona** | **Akurasi = `97,82%`** \| **Precision Zona = `96,47%`** \| **Recall Zona = `100,00%`** | Kombinasi YOLO11n + Poligon ROI sangat akurat mengestimasi status zona. |
-   | **Kesesuaian per Framing (Tabel 4.11)** | Titik 1: `98,18%` (`FP=1`), Titik 2: `96,36%` (`FP=2`), **Titik 3: `100,00%` (`FP=0`)**, Titik 4: `98,18%` (`FP=1`), Titik 5: `96,36%` (`FP=2`) | Seluruh titik pantau mencapai kesesuaian di atas `96%`. |
-   | **Kesesuaian per Kepadatan (Tabel 4.11)** | Sepi (60 zona): `95,00%` (`FP=3`), Sedang (125 zona): `97,60%` (`FP=3`), **Padat (90 zona): `100,00%` (`FP=0`)** | Parkir padat berhimpitan tetap terestimasi `100%` akurat. |
-   | **Analisis 6 Kesalahan (Tabel 4.12)** | **6 kasus `FP` (`2,18%`)**, semuanya di **`Zona_01` (2 kasus)** & **`Zona_05` (4 kasus)** saat kondisi Sepi & Sedang | Motor diparkir tepat di garis batas luar + sedikit pergeseran sudut foto *handheld* menggeser *centroid* masuk poligon tepi. |
-   | **Keunggulan vs Studi Terkait (Subbab 4.7)** | `mAP@50 = 99,47%` unggul atas Wibisono/`YOLOv5` (`56,6%`), Makmur/`YOLOv7` (`95,3%`), & Somantri/`YOLOv8` (`96,3%`) | Membuktikan efektivitas arsitektur YOLO11n pada deteksi motor *single-class*. |
+   > **Catatan Penting untuk Tabel 4.4 di Naskah:**  
+   > 1. Pada header kolom 4 di naskah masih ada salah ketik `(x1,y1), (x1,y2)...` — seharusnya **`(x1,y1), (x2,y2), (x3,y3), (x4,y4)`** (*Kordinat* $\rightarrow$ *Koordinat*).  
+   > 2. Sebaiknya beri catatan kaki di bawah Tabel 4.4 bahwa **koordinat pada tabel memakai resolusi acuan `1920 × 1080` piksel (`config/roi_presets.json`)** dan otomatis diskalakan ke resolusi foto uji (`2400 × 1792` piksel) saat pengujian agar penguji tidak bingung melihat angka Y di Tabel 4.5 bisa mencapai `1279`.
+
+   #### B. Subbab 4.3.2 — Perhitungan Centroid & Uji *Point-in-Polygon* (Persamaan 4.1–4.2, Tabel 4.5, Gambar 4.6)
+   1. **Kenapa kotak motor (*bounding box*) diubah jadi 1 titik tengah (*centroid*)?**  
+      Jika memakai seluruh kotak motor, motor yang parkir agak miring di garis batas bisa menyentuh dua kotak zona sekaligus sehingga **1 motor terhitung dua kali (*double counting*)**. Dengan menyederhanakan tiap kotak `[x_min, y_min, x_max, y_max]` menjadi **1 titik tengah $(C_x, C_y)$**, satu motor pasti hanya jatuh ke **1 zona saja** (atau di luar zona).
+   2. **Cara hitung manual pada sampel `titik1_img07.jpg` (`2400 × 1792` px, terdeteksi 3 motor):**  
+      Rumus Persamaan (4.1): $C_x = \left\lfloor \frac{x_{\min} + x_{\max}}{2} \right\rfloor$, $C_y = \left\lfloor \frac{y_{\min} + y_{\max}}{2} \right\rfloor$ *(pembulatan ke bawah oleh fungsi `int()` di `src/detector.py`)*.
+      - **Objek 1** (`conf 0,86`, kotak `(1412, 973, 1742, 1486)`):  
+        $C_x = \lfloor (1412 + 1742)/2 \rfloor = \mathbf{1577}$, $C_y = \lfloor (973 + 1486)/2 \rfloor = \lfloor 1229,5 \rfloor = \mathbf{1229}$.  
+        Karena `1577` berada di rentang `[1481, 1950]` dan `1229` berada di rentang `[921, 1543]`, titik ini jatuh di **`Zona_04`**.
+      - **Objek 2** (`conf 0,86`, kotak `(1191, 974, 1470, 1530)`): centroid **`(1330, 1252)`** $\rightarrow$ masuk **`Zona_03`**.
+      - **Objek 3** (`conf 0,84`, kotak `(981, 997, 1205, 1562)`): centroid **`(1093, 1279)`** $\rightarrow$ masuk **`Zona_03`**.
+   3. **Bagaimana komputer mengecek titik masuk poligon (*Point-in-Polygon*)?**  
+      Menggunakan pustaka geometri **`Shapely`**: setiap zona dijadikan `Polygon(scaled_coords)` dan tiap centroid dijadikan `Point(cx, cy)`, lalu diuji dengan **`polygon.covers(point)`** (bernilai `True` jika titik berada di dalam poligon **atau tepat di garis batas poligon**). Hasilnya divisualisasikan pada **Gambar 4.6**.
+
+   #### C. Subbab 4.3.3 — Penentuan Status Zona (Tabel 4.6 & Gambar 4.7)
+   - **Aturan Biner Sederhana:**
+     - Jumlah centroid di dalam poligon **`>= 1`** $\rightarrow$ Status **`Terisi (Occupied)`**, poligon diwarnai **Hijau**.
+     - Jumlah centroid di dalam poligon **`0`** $\rightarrow$ Status **`Kosong (Vacant)`**, poligon diwarnai **Merah**.
+   - **Hasil Akhir `titik1_img07.jpg` (Tabel 4.6 & Gambar 4.7):**
+     - `Zona_03` (Objek 2 & 3 = **2 centroid**) $\rightarrow$ **`Terisi` (Hijau)**.
+     - `Zona_04` (Objek 1 = **1 centroid**) $\rightarrow$ **`Terisi` (Hijau)**.
+     - `Zona_01`, `Zona_02`, `Zona_05` (**0 centroid**) $\rightarrow$ **`Kosong` (Merah)**.
+     - **Tingkat keterisian:** $2 \text{ dari } 5 \text{ zona terisi} = \mathbf{40\%}$. *(Meski `Zona_03` berisi 2 motor dan `Zona_04` berisi 1 motor, status keduanya sama-sama `Terisi` karena aturan hanya mensyaratkan minimal 1 motor).*
+
+4. **Antarmuka Aplikasi Streamlit (Subbab 4.4 | Gambar 4.8):**
+   Antarmuka web (`app.py`) adalah "ruang kendali visual" yang menyatukan modul `detector.py`, `roi_evaluator.py`, dan `visualizer.py` ke dalam **3 panel utama** (lihat **Gambar 4.8**):
+   - **Panel Kiri (Input & Pengaturan):** Memilih/mengunggah foto area parkir (`.jpg/.jpeg/.png`), memilih kelompok *Framing* Titik 1–5 (yang otomatis cocok jika nama file berawalan `titik1_`..`titik5_`), mengatur penggeser *Ambang Confidence* (`default 0,35`), dan mengaktifkan/menonaktifkan *Layer Visual* (kotak deteksi, titik *centroid*, label zona, skor *confidence*, dan transparansi warna poligon).
+   - **Panel Tengah (Layar Visualisasi):** Menampilkan foto yang sudah digambar ulang oleh `OpenCV` (`visualizer.py`): kotak motor, titik tengah kuning-merah, serta bidang poligon Hijau (*Terisi*) dan Merah (*Kosong*), ditambah 4 kartu **Informasi Proses** (`Centroid + Point-in-Polygon`, `Shapely Polygon`, `YOLO11n`, `Citra Statis · >= 0,35`).
+   - **Panel Kanan (Ringkasan Angka):** Menampilkan persentase keterisian besar (misal `40%`), 4 kartu ringkasan (`Motor Terdeteksi`, `Jumlah Zona`, `Zona Terisi`, `Zona Kosong`), daftar status `Zona 01`–`Zona 05` beserta jumlah motor per zona, dan tabel lipat `Koordinat Centroid`. *(Di Tab `Evaluasi Pengujian`, aplikasi juga menampilkan rekap Tabel 4.9–4.12 langsung dari kode).*
+
+5. **Pengujian Sistem: Uji Fungsional & Variasi Kepadatan (Subbab 4.5 | Tabel 4.7–4.8 | Gambar 4.9):**
+   - **Subbab 4.5.1 — Pengujian per Aspek (Tabel 4.7):** Menguji 5 alur kerja sistem secara berurutan: *(1) Input citra, (2) Deteksi sepeda motor (`conf = 0,35`), (3) Estimasi keterisian zona (`Shapely`), (4) Tampilan hasil visual & angka, (5) Variasi kepadatan*. Kelima aspek memperoleh status **`Sesuai`**.
+   - **Subbab 4.5.2 — Pengujian 3 Variasi Kepadatan pada 55 Citra Uji (Tabel 4.8 & Gambar 4.9):**  
+     Seluruh 55 citra uji dikelompokkan menurut **banyaknya zona yang terisi**:
+     - **Sepi ($\le 1$ zona terisi — 12 citra):** Sampel `titik1_img12.jpg` $\rightarrow$ terdeteksi `1` motor (`Zona_03` Terisi, 4 zona Kosong = **`20%`**). *(Termasuk 4 foto parkir benar-benar kosong `0 motor` yang seluruhnya terdeteksi `0%`)*.
+     - **Sedang (2–3 zona terisi — 25 citra):** Sampel `titik1_img07.jpg` $\rightarrow$ terdeteksi `3` motor (`Zona_03` & `Zona_04` Terisi, 3 zona Kosong = **`40%`**).
+     - **Padat (4–5 zona terisi — 18 citra):** Sampel `titik1_img02.jpg` $\rightarrow$ terdeteksi `12` motor saling berhimpitan, seluruh 5 zona berstatus Terisi (**`100%`**).
+
+6. **Analisis Data, Confusion Matrix 275 Zona, & Analisis Kesalahan (Subbab 4.6 – 4.7 | Tabel 4.9–4.12):**
+   - **Subbab 4.6.1 — Analisis Performa Deteksi YOLO11n (Tabel 4.9):**  
+     Membandingkan hasil `Data Validation` (55 citra) vs `Data Test` (55 citra yang belum pernah dilihat model, memuat **247 unit motor aktual**):
+     - *Validation:* `Precision = 98,60%`, `Recall = 96,00%`, `mAP@50 = 98,90%`, `mAP@50–95 = 76,90%`.
+     - *Data Test:* `Precision = 98,72%`, `Recall = 100,00%`, `mAP@50 = 99,47%`, `mAP@50–95 = 75,52%`.
+     - **Makna awam:** Nilai validasi dan pengujian akhir hampir sama tinggi $\rightarrow$ model **tidak menghafal soal latihan (*tidak overfitting*)**, seluruh **247 motor** di foto uji berhasil ditemukan (`Recall = 100%`), dan kotak deteksinya sangat pas untuk menghasilkan *centroid* yang akurat.
+   - **Subbab 4.6.2 — Analisis Kesesuaian Status Zona (Tabel 4.10 & 4.11):**  
+     - **Dari mana angka `275 sampel zona`?** Karena ada **55 citra uji**, dan setiap citra punya **5 zona** (`55 × 5 = 275 zona`).
+     - **Bagaimana cara mengecek benar atau salah?** Hasil tebakan sistem dicocokkan satu per satu dengan kunci jawaban pengamatan manual peneliti di **`data/ground_truth_zona.csv`** (yang memiliki **164 zona aktual Terisi** dan **111 zona aktual Kosong**), dijalankan otomatis oleh skrip `src/evaluate_zones.py`.
+     - **Hasil *Confusion Matrix* (Tabel 4.10):**
+       - **`TP = 164`**: Aslinya Terisi, sistem menebak Terisi *(Benar)*.
+       - **`TN = 105`**: Aslinya Kosong, sistem menebak Kosong *(Benar)*.
+       - **`FP = 6`**: Aslinya Kosong, sistem keliru menebak Terisi *(Salah — alarm palsu)*.
+       - **`FN = 0`**: Aslinya Terisi, sistem keliru menebak Kosong *(0 kasus — tidak pernah kecolongan)*.
+     - **Hitungan Metrik Tingkat Zona:**
+       - **Akurasi Zona:** $\frac{TP + TN}{275} \times 100\% = \frac{164 + 105}{275} \times 100\% = \frac{269}{275} \times 100\% = \mathbf{97,82\%}$.
+       - **Precision Zona:** $\frac{TP}{TP + FP} \times 100\% = \frac{164}{164 + 6} \times 100\% = \mathbf{96,47\%}$.
+       - **Recall Zona:** $\frac{TP}{TP + FN} \times 100\% = \frac{164}{164 + 0} \times 100\% = \mathbf{100,00\%}$.
+     - **Rekap per Kelompok (Tabel 4.11):**
+       - *Per Framing:* `Titik 1` = `98,18%` (`FP=1`), `Titik 2` = `96,36%` (`FP=2`), **`Titik 3` = `100,00%` (`FP=0`)**, `Titik 4` = `98,18%` (`FP=1`), `Titik 5` = `96,36%` (`FP=2`).
+       - *Per Kepadatan:* `Sepi` (12 citra / 60 zona) = `95,00%` (`FP=3`), `Sedang` (25 citra / 125 zona) = `97,60%` (`FP=3`), **`Padat` (18 citra / 90 zona) = `100,00%` (`FP=0`)**.
+   - **Subbab 4.6.3 — Analisis 6 Kesalahan (Tabel 4.12):**  
+     - Dari 275 zona, hanya **6 zona (`2,18%`)** yang salah, semuanya berjenis **`FP`** (`Kosong` $\rightarrow$ `Terisi`) dan semuanya terjadi di **zona paling pinggir**: **`Zona_05` (4 kasus)** pada `titik1_img10.jpg`, `titik2_img09.jpg`, `titik2_img10.jpg`, `titik4_img12.jpg`, serta **`Zona_01` (2 kasus)** pada `titik5_img09.jpg` dan `titik5_img10.jpg`.
+     - **Penyebabnya:** Foto diambil memegang HP (*handheld*, bukan CCTV tiang tetap) sehingga sudut tepi kiri/kanan sedikit bergeser, ditambah ada kendaraan di batas luar garis parkir yang ujung bodinya/objek di pinggir membuat titik *centroid* bergeser masuk ke garis tepi `Zona_01` atau `Zona_05` yang seharusnya kosong.
+   - **Subbab 4.7 — Posisi vs Penelitian Terkait:**  
+     Capaian `mAP@50 = 99,47%` unggul atas Wibisono et al. / `YOLOv5` (`56,6%`), Makmur et al. / `YOLOv7` (`95,3%`), dan Somantri et al. / `YOLOv8` (`96,3%`).
 
 ### Pertanyaan Penguji yang Sering Muncul dari Bab IV
 
@@ -159,18 +219,24 @@ Dokumen ini dirangkum **singkat dan padat** khusus untuk menguasai poin inti, an
 3. **Kenapa pada Tabel 4.3 nilai `mAP@50` mencapai `99,47%`, tetapi pada `mAP@50–95` nilainya `75,52%`? Kenapa turun sekitar 24%?**  
    > Itu karakteristik normal pada evaluasi deteksi objek. `mAP@50` menganggap deteksi benar selama tumpang tindih kotak prediksi dengan anotasi (*IoU*) minimal **50% (`0,50`)**. Sedangkan `mAP@50–95` merata-ratakan performa hingga ambang **IoU sangat ketat `0,95` (95% persis menempel garis anotasi)**. Pada motor yang berhimpitan atau miring, pergeseran tepi kotak beberapa piksel saja sudah menurunkan skor di IoU `0,90–0,95`. Nilai **`75,52%`** pada `mAP@50–95` justru tergolong tinggi dan sangat presisi untuk menghasilkan titik tengah (*centroid*) yang akurat.
 
-4. **Pada Tabel 4.6 (`titik1_img07.jpg`), `Zona_03` berisi 2 motor sedangkan `Zona_04` berisi 1 motor, kenapa keduanya sama-sama berstatus `Terisi`?**  
+4. **Dari mana asal pengelompokan 5 *framing* dan angka koordinat pada Tabel 4.4? Dan kenapa koordinat X maksimalnya `1910` padahal di Subbab 4.3.2 foto `titik1_img07.jpg` resolusinya `2400 × 1792`?**  
+   > Pengelompokan 5 *framing* berasal dari pembagian bentang area parkir $\pm 50\text{ meter}$ menjadi **5 titik pantau tetap** ($\pm 10\text{ m}$ per titik, 11 citra uji per titik) mengacu pada patokan visual fisik tetap di lapangan. Sementara **angka koordinat pada Tabel 4.4 berasal dari kalibrasi manual 4 titik sudut poligon** (kiri-atas, kanan-atas, kanan-bawah, kiri-bawah) pada **resolusi acuan `1920 × 1080` piksel** yang disimpan di `config/roi_presets.json`. Saat program memproses foto uji `2400 × 1792` piksel, fungsi `scale_polygon_coords()` otomatis menskalakan koordinat tersebut ($s_x = 1,25$, $s_y \approx 1,659$) sebelum dilakukan uji *point-in-polygon*.
+
+5. **Kenapa memakai titik tengah (*centroid*) untuk mengecek poligon ROI, tidak memakai seluruh kotak *bounding box*?**  
+   > Jika memakai seluruh luasan kotak *bounding box*, satu motor yang parkir dekat garis batas dapat menyentuh dua poligon sekaligus dan terhitung ganda (*double counting*). Dengan satu titik *centroid* $(C_x, C_y)$, satu motor dijamin hanya mewakili 1 posisi titik pada 1 zona, dan pengecekan `polygon.covers(point)` di `Shapely` memastikan titik yang jatuh tepat di garis batas poligon tetap terhitung.
+
+6. **Pada Tabel 4.6 (`titik1_img07.jpg`), `Zona_03` berisi 2 motor sedangkan `Zona_04` berisi 1 motor, kenapa keduanya sama-sama berstatus `Terisi`?**  
    > Karena pada area parkir tanpa garis markah per slot individu, satu segmen sub-zona poligon memiliki lebar yang dapat memuat lebih dari 1 motor. Sesuai aturan penentuan status zona (Subbab 4.3.3), status keterisian bersifat biner per sub-zona: selama terdapat **minimal satu titik *centroid* (`>= 1`)** di dalam poligon, zona tersebut dinyatakan **`Terisi` (Hijau)**, meskipun jumlah unit motor di dalamnya (1 atau 2 motor) tetap tercatat dan ditampilkan secara rinci pada panel kanan antarmuka Streamlit.
 
-5. **Dari mana asal angka `275 zona` pada *Confusion Matrix* Tabel 4.10 dan bagaimana mendapatkan akurasi `97,82%`?**  
-   > Pengujian dilakukan pada **55 citra *data test*** (5 titik *framing* $\times$ 11 citra), di mana setiap citra dipetakan menjadi **5 sub-zona (`Zona_01` s.d. `Zona_05`)**, sehingga total evaluasi adalah **`55 × 5 = 275 sampel zona`** (terdiri atas 164 zona aktual Terisi dan 111 zona aktual Kosong). Dari 275 zona tersebut, sistem menebak benar **`TP = 164`** dan **`TN = 105`** (`164 + 105 = 269 zona benar`), dengan kesalahan hanya **`FP = 6`** dan **`FN = 0`**, sehingga akurasinya adalah `269 / 275 × 100% = 97,82%`.
+7. **Dari mana asal angka `275 zona` pada *Confusion Matrix* Tabel 4.10 dan bagaimana mendapatkan akurasi `97,82%`?**  
+   > Pengujian dilakukan pada **55 citra *data test*** (5 titik *framing* $\times$ 11 citra), di mana setiap citra dipetakan menjadi **5 sub-zona (`Zona_01` s.d. `Zona_05`)**, sehingga total evaluasi adalah **`55 × 5 = 275 sampel zona`** (terdiri atas 164 zona aktual Terisi dan 111 zona aktual Kosong pada `data/ground_truth_zona.csv`). Dari 275 zona tersebut, sistem menebak benar **`TP = 164`** dan **`TN = 105`** (`164 + 105 = 269 zona benar`), dengan kesalahan hanya **`FP = 6`** dan **`FN = 0`**, sehingga akurasinya adalah `269 / 275 × 100% = 97,82%`.
 
-6. **(Pertanyaan Jebakan Tabel 4.11 & 4.12!) Mengapa justru pada Kondisi Padat akurasinya `100,00%` (`FP = 0`), sedangkan 6 kesalahan (`FP = 6`) malah muncul di Kondisi Sepi (`95,00%`) dan Sedang (`97,60%`) hanya pada `Zona_01` dan `Zona_05`?**  
-   > - **Kenapa hanya terjadi di `Zona_01` (tepi kiri) dan `Zona_05` (tepi kanan)?** Berdasarkan **Tabel 4.12**, keenam kasus *False Positive* disebabkan oleh sepeda motor yang parkir persis menempel di luar garis batas tepi area pantau, ditambah adanya sedikit pergeseran sudut pandang (*framing*) karena foto diambil menggunakan tangan (*handheld*, bukan CCTV tiang permanen). Akibatnya, titik *centroid* motor di perbatasan luar ikut bergeser masuk ke poligon paling pinggir (`Zona_01` atau `Zona_05`) yang seharusnya masih `Kosong`.  
+8. **(Pertanyaan Jebakan Tabel 4.11 & 4.12!) Mengapa justru pada Kondisi Padat akurasinya `100,00%` (`FP = 0`), sedangkan 6 kesalahan (`FP = 6`) malah muncul di Kondisi Sepi (`95,00%`) dan Sedang (`97,60%`) hanya pada `Zona_01` dan `Zona_05`?**  
+   > - **Kenapa hanya terjadi di `Zona_01` (tepi kiri) dan `Zona_05` (tepi kanan)?** Berdasarkan **Tabel 4.12**, keenam kasus *False Positive* disebabkan oleh sepeda motor/objek tepat di garis perbatasan luar, ditambah sedikit pergeseran sudut pandang (*framing*) karena foto diambil menggunakan tangan (*handheld*, bukan CCTV tiang permanen). Akibatnya, titik *centroid* di perbatasan luar ikut bergeser masuk ke poligon paling pinggir (`Zona_01` atau `Zona_05`) yang seharusnya `Kosong`.  
    > - **Kenapa di Kondisi Padat justru `100,00%` (`FP = 0`)?** Karena *False Positive* hanya bisa terjadi pada zona yang **kondisi aslinya `Kosong`**. Saat kondisi parkir padat, hampir seluruh zona termasuk zona pinggir memang sudah benar-benar terisi motor secara aktual (`79 dari 90 zona` aktual Terisi), dan karena `FN = 0`, status zona terestimasi `100%` tepat.
 
-7. **Mengapa kesalahan *False Negative* tingkat zona bisa `FN = 0` (*Recall* zona `100,00%`)?**  
+9. **Mengapa kesalahan *False Negative* tingkat zona bisa `FN = 0` (*Recall* zona `100,00%`)?**  
    > Karena didukung oleh dua faktor sekaligus: (1) model YOLO11n memiliki *Recall* deteksi objek **`100,00%`** pada data uji sehingga tidak ada motor yang gagal terdeteksi, dan (2) aturan zona hanya mensyaratkan **minimal 1 *centroid*** di dalam poligon, sehingga pada zona padat yang memuat 2–3 motor berhimpitan, status zona tetap pasti terkunci akurat sebagai `Terisi`.
 
-8. **Bagaimana posisi hasil penelitian Anda jika dibandingkan dengan penelitian terdahulu (Subbab 4.7)?**  
-   > Capaian `mAP@50` sebesar **`99,47%`** pada penelitian ini lebih unggul dibandingkan penelitian sejenis pada area parkir sepeda motor/kendaraan yang menggunakan generasi YOLO sebelumnya, seperti **Wibisono et al. (2026)** dengan `YOLOv5` (`56,6%`), **Makmur et al. (2025)** dengan `YOLOv7` (`95,3%`), maupun **Somantri et al. (2025)** dengan `YOLOv8` (`96,3%`), sekaligus menghasilkan tingkat akurasi estimasi zona parkir virtual sebesar **`97,82%`**.
+10. **Bagaimana posisi hasil penelitian Anda jika dibandingkan dengan penelitian terdahulu (Subbab 4.7)?**  
+    > Capaian `mAP@50` sebesar **`99,47%`** pada penelitian ini lebih unggul dibandingkan penelitian sejenis pada area parkir sepeda motor/kendaraan yang menggunakan generasi YOLO sebelumnya, seperti **Wibisono et al. (2026)** dengan `YOLOv5` (`56,6%`), **Makmur et al. (2025)** dengan `YOLOv7` (`95,3%`), maupun **Somantri et al. (2025)** dengan `YOLOv8` (`96,3%`), sekaligus menghasilkan tingkat akurasi estimasi zona parkir virtual sebesar **`97,82%`**.
